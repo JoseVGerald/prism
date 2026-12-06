@@ -286,7 +286,7 @@ struct SplitFlapLyrics: View {
             if let next = frame.text((frame.index ?? -1) + 1) {
                 Text(next.uppercased())
                     .font(.system(size: 20, weight: .semibold, design: .monospaced))
-                    .foregroundStyle(.white.opacity(0.32))
+                    .foregroundStyle(.white.opacity(0.45))
                     .onTapGesture { frame.seek(frame.lines[(frame.index ?? -1) + 1].start) }
             }
         }
@@ -312,8 +312,16 @@ struct SplitFlapLyrics: View {
                     .foregroundStyle(sung > 0 ? AnyShapeStyle(sung >= 1 ? .white : frame.accent)
                                               : AnyShapeStyle(.white.opacity(0.55)))
                     .frame(width: 34, height: 52)
-                    .background(RoundedRectangle(cornerRadius: 5).fill(.white.opacity(ch == " " ? 0 : 0.07)))
-                    .overlay(Rectangle().fill(.black.opacity(0.35)).frame(height: 1))
+                    // Dark tiles, as a real flip board has: the letters are
+                    // white, and on a faint white tile over a pale cover
+                    // they were white on white.
+                    .background(RoundedRectangle(cornerRadius: 5)
+                        .fill(.black.opacity(ch == " " ? 0 : 0.42)))
+                    // A faint edge, so the tiles still read as tiles on a
+                    // cover dark enough to swallow them.
+                    .overlay(RoundedRectangle(cornerRadius: 5)
+                        .strokeBorder(.white.opacity(ch == " " ? 0 : 0.10), lineWidth: 1))
+                    .overlay(Rectangle().fill(.black.opacity(0.5)).frame(height: 1))
                     .rotation3DEffect(.degrees((1 - flip) * 90), axis: (x: 1, y: 0, z: 0),
                                       anchor: .top, perspective: 0.5)
                     .opacity(flip)

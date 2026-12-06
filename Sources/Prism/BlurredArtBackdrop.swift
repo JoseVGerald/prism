@@ -164,9 +164,59 @@ actor BlurCache {
             ])
             .cropped(to: small.extent)
 
-        guard let cg = context.createCGImage(blurred, from: blurred.extent) else { return nil }
+        guard let made = context.createCGImage(blurred, from: blurred.extent) else { return nil }
+        let cg = Self.darkenedForWhiteText(made) ?? made
         store[url] = cg
         return cg
+    }
+
+    /// Everything drawn over this is white — every lyric style, the clock,
+    /// the song's title. A pale cover blurred to a pale wash took the words
+    /// with it: measured on a white cover, white letters over a wash of
+    /// about 0.8 grey. So a light wash is dimmed until white reads on it,
+    /// judged both on average and on its brightest stretches, since a line
+    /// of lyrics can land on either. A dark cover is left as it was.
+    static func darkenedForWhiteText(_ image: CGImage) -> CGImage? {
+        let (mean, bright) = luminance(of: image)
+        let k = min(1, meanLimit / max(mean, 0.001), brightLimit / max(bright, 0.001))
+        guard k < 0.98 else { return nil }
+        let w = image.width, h = image.height
+        guard let ctx = CGContext(data: nil, width: w, height: h, bitsPerComponent: 8, bytesPerRow: 0,
+                                  space: CGColorSpace(name: CGColorSpace.sRGB)!,
+                                  bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)
+        else { return nil }
+        let all = CGRect(x: 0, y: 0, width: w, height: h)
+        ctx.draw(image, in: all)
+        // Black over it at 1 − k scales every pixel's value by k.
+        ctx.setFillColor(CGColor(gray: 0, alpha: 1 - k))
+        ctx.fill(all)
+        return ctx.makeImage()
+    }
+
+    /// The most a wash may average, and the most its brightest tenth may
+    /// reach, in sRGB luma. At 0.38 white text still has about 7:1 contrast.
+    static let meanLimit = 0.30, brightLimit = 0.38
+
+    /// Average luma, and the luma nine-tenths of the way up, of `image` as
+    /// sRGB — measured on a 48px copy, which is plenty for a blur.
+    static func luminance(of image: CGImage) -> (mean: Double, bright: Double) {
+        let side = 48
+        guard let ctx = CGContext(data: nil, width: side, height: side, bitsPerComponent: 8,
+                                  bytesPerRow: side * 4, space: CGColorSpace(name: CGColorSpace.sRGB)!,
+                                  bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue),
+              let data = ctx.data else { return (0, 0) }
+        ctx.interpolationQuality = .medium
+        ctx.draw(image, in: CGRect(x: 0, y: 0, width: side, height: side))
+        let px = data.bindMemory(to: UInt8.self, capacity: side * side * 4)
+        var lumas: [Double] = []
+        lumas.reserveCapacity(side * side)
+        for i in 0..<(side * side) {
+            let r = Double(px[i * 4]), g = Double(px[i * 4 + 1]), b = Double(px[i * 4 + 2])
+            lumas.append((0.2126 * r + 0.7152 * g + 0.0722 * b) / 255)
+        }
+        lumas.sort()
+        let mean = lumas.reduce(0, +) / Double(lumas.count)
+        return (mean, lumas[Int(Double(lumas.count - 1) * 0.9)])
     }
 }
 #endif

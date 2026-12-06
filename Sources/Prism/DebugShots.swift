@@ -2,12 +2,64 @@
 import AppKit
 import QuartzCore
 import SwiftUI
+#if canImport(AutoMixCore)
+import AutoMixCore
+#endif
 
 /// Debug only (PRISM_EVAL): pictures of things that are otherwise only
 /// checkable by eye, written to `~/.prism-eval/`.
 @MainActor
 enum DebugShots {
     private static var probeLayer: CALayer?
+    private static var lyricsWindow: NSWindow?
+
+    /// The lyrics face as the ambient screen draws it — blurred cover behind,
+    /// one lyric style in front — over the given artwork, in a window behind
+    /// the desktop so it can be captured without being seen.
+    static func lyricsBench(art: String?, style: AmbientSettings.LyricStyle, accent: Color) -> String {
+        lyricsWindow?.orderOut(nil)
+        lyricsWindow = nil
+        guard let art else { return "lyrics bench closed" }
+        let lines = [TimedLine(start: 0, text: "Bae, can I?"),
+                     TimedLine(start: 4, text: "(I can't even lie)"),
+                     TimedLine(start: 8, text: "I been going through it, I been on the road")]
+        let time = 1.4
+        let frame = LyricFrame(lines: lines, moment: LyricTiming.moment(in: lines, at: time),
+                               time: time, accent: accent, seek: { _ in })
+        let size = CGSize(width: 1470, height: 956)
+        let w = NSWindow(contentRect: CGRect(origin: .zero, size: size),
+                         styleMask: [.borderless], backing: .buffered, defer: false)
+        w.isOpaque = true
+        w.backgroundColor = .black
+        w.level = .init(Int(CGWindowLevelForKey(.desktopWindow)) - 1)
+        w.ignoresMouseEvents = true
+        w.isReleasedWhenClosed = false
+        w.contentView = NSHostingView(rootView:
+            ZStack {
+                BlurredArtBackdrop(url: art, moving: false)
+                Group {
+                    switch style {
+                    case .prism:       PrismLyrics(frame: frame)
+                    case .splitFlap:   SplitFlapLyrics(frame: frame)
+                    case .depthTunnel: TunnelLyrics(frame: frame)
+                    case .wordRain:    RainLyrics(frame: frame)
+                    case .liquidFill, .random: LiquidLyrics(frame: frame)
+                    }
+                }
+                .padding(.horizontal, 80)
+                VStack {
+                    Text("11:35 AM").font(.system(size: 30, weight: .thin)).padding(.top, 42)
+                    Spacer()
+                }
+                .foregroundStyle(.white)
+                .shadow(color: .black.opacity(0.5), radius: 10)
+            }
+            .frame(width: size.width, height: size.height)
+            .preferredColorScheme(.dark))
+        w.orderFrontRegardless()
+        lyricsWindow = w
+        return "lyrics bench \(style.rawValue) window \(w.windowNumber)"
+    }
     private static var uiWindow: NSWindow?
 
     /// The app's panes in a window behind the desktop, to look at them

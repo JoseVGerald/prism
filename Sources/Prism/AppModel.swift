@@ -734,6 +734,14 @@ final class AppModel {
                                      + " | default " + (self.audio.current?.name ?? "joined/none"))
                         #endif
                     case "settings": self.showSettings.toggle()
+                    case "lyricsBench":
+                        // lyricsBench <style> <artwork url> — or no arguments to close.
+                        #if canImport(AppKit)
+                        let args = parts.count > 1 ? parts[1].split(separator: " ", maxSplits: 1).map(String.init) : []
+                        let style = args.first.flatMap(AmbientSettings.LyricStyle.init(rawValue:)) ?? .splitFlap
+                        self.evalLog("app.log", DebugShots.lyricsBench(art: args.count > 1 ? args[1] : nil,
+                                                                      style: style, accent: self.palette.accent))
+                        #endif
                     case "uiBench":
                         #if canImport(AppKit)
                         self.evalLog("app.log", DebugShots.uiBench(self, open: parts.count > 1 && parts[1] == "1"))
