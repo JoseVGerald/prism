@@ -164,38 +164,27 @@ actor BlurCache {
             ])
             .cropped(to: small.extent)
 
-        guard let made = context.createCGImage(blurred, from: blurred.extent) else { return nil }
-        let cg = Self.darkenedForWhiteText(made) ?? made
+        guard let cg = context.createCGImage(blurred, from: blurred.extent) else { return nil }
         store[url] = cg
+        pale[url] = Self.luminance(of: cg).mean >= Self.paleFrom
         return cg
     }
 
-    /// Everything drawn over this is white — every lyric style, the clock,
-    /// the song's title. A pale cover blurred to a pale wash took the words
-    /// with it: measured on a white cover, white letters over a wash of
-    /// about 0.8 grey. So a light wash is dimmed until white reads on it,
-    /// judged both on average and on its brightest stretches, since a line
-    /// of lyrics can land on either. A dark cover is left as it was.
-    static func darkenedForWhiteText(_ image: CGImage) -> CGImage? {
-        let (mean, bright) = luminance(of: image)
-        let k = min(1, meanLimit / max(mean, 0.001), brightLimit / max(bright, 0.001))
-        guard k < 0.98 else { return nil }
-        let w = image.width, h = image.height
-        guard let ctx = CGContext(data: nil, width: w, height: h, bitsPerComponent: 8, bytesPerRow: 0,
-                                  space: CGColorSpace(name: CGColorSpace.sRGB)!,
-                                  bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)
-        else { return nil }
-        let all = CGRect(x: 0, y: 0, width: w, height: h)
-        ctx.draw(image, in: all)
-        // Black over it at 1 − k scales every pixel's value by k.
-        ctx.setFillColor(CGColor(gray: 0, alpha: 1 - k))
-        ctx.fill(all)
-        return ctx.makeImage()
+    private var pale: [String: Bool] = [:]
+
+    /// Whether the wash made from this artwork is pale enough that dark
+    /// text reads better on it than white — DONCHELLA's white cover blurs
+    /// to about 0.83, where white letters were all but invisible.
+    func isPale(_ url: String?) async -> Bool {
+        guard let url else { return false }
+        if let known = pale[url] { return known }
+        _ = await image(for: url)
+        return pale[url] ?? false
     }
 
-    /// The most a wash may average, and the most its brightest tenth may
-    /// reach, in sRGB luma. At 0.38 white text still has about 7:1 contrast.
-    static let meanLimit = 0.30, brightLimit = 0.38
+    /// Where black text starts to beat white on contrast: a wash averaging
+    /// this sRGB luma or more is pale.
+    static let paleFrom = 0.46
 
     /// Average luma, and the luma nine-tenths of the way up, of `image` as
     /// sRGB — measured on a 48px copy, which is plenty for a blur.

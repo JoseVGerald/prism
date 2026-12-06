@@ -471,6 +471,8 @@ struct Scrubber: View {
     let total: Double
     let onScrub: (Double) -> Void
     let onCommit: (Double) -> Void
+    /// White everywhere but over a pale lyrics wash, where it is black.
+    var ink: Color = .white
 
     @State private var dragging = false
 
@@ -479,10 +481,10 @@ struct Scrubber: View {
             let w = geo.size.width
             let fraction = total > 0 ? min(max(value / total, 0), 1) : 0
             ZStack(alignment: .leading) {
-                Capsule().fill(.white.opacity(0.18))
-                Capsule().fill(.white).frame(width: w * fraction)
+                Capsule().fill(ink.opacity(0.18))
+                Capsule().fill(ink).frame(width: w * fraction)
                 Circle()
-                    .fill(.white)
+                    .fill(ink)
                     .frame(width: dragging ? 12 : 9, height: dragging ? 12 : 9)
                     .shadow(radius: 3)
                     .offset(x: w * fraction - (dragging ? 6 : 4.5))

@@ -16,7 +16,8 @@ enum DebugShots {
     /// The lyrics face as the ambient screen draws it — blurred cover behind,
     /// one lyric style in front — over the given artwork, in a window behind
     /// the desktop so it can be captured without being seen.
-    static func lyricsBench(art: String?, style: AmbientSettings.LyricStyle, accent: Color) -> String {
+    static func lyricsBench(art: String?, style: AmbientSettings.LyricStyle, accent: Color,
+                            pale: Bool = false) -> String {
         lyricsWindow?.orderOut(nil)
         lyricsWindow = nil
         guard let art else { return "lyrics bench closed" }
@@ -25,7 +26,7 @@ enum DebugShots {
                      TimedLine(start: 8, text: "I been going through it, I been on the road")]
         let time = 1.4
         let frame = LyricFrame(lines: lines, moment: LyricTiming.moment(in: lines, at: time),
-                               time: time, accent: accent, seek: { _ in })
+                               time: time, accent: lyricAccent(accent, pale: pale), seek: { _ in })
         let size = CGSize(width: 1470, height: 956)
         let w = NSWindow(contentRect: CGRect(origin: .zero, size: size),
                          styleMask: [.borderless], backing: .buffered, defer: false)
@@ -47,12 +48,13 @@ enum DebugShots {
                     }
                 }
                 .padding(.horizontal, 80)
+                .environment(\.lyricsOnPale, pale)
                 VStack {
                     Text("11:35 AM").font(.system(size: 30, weight: .thin)).padding(.top, 42)
                     Spacer()
                 }
-                .foregroundStyle(.white)
-                .shadow(color: .black.opacity(0.5), radius: 10)
+                .foregroundStyle(pale ? .black : .white)
+                .shadow(color: (pale ? Color.white : .black).opacity(0.5), radius: 10)
             }
             .frame(width: size.width, height: size.height)
             .preferredColorScheme(.dark))

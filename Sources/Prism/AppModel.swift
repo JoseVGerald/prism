@@ -739,8 +739,13 @@ final class AppModel {
                         #if canImport(AppKit)
                         let args = parts.count > 1 ? parts[1].split(separator: " ", maxSplits: 1).map(String.init) : []
                         let style = args.first.flatMap(AmbientSettings.LyricStyle.init(rawValue:)) ?? .splitFlap
-                        self.evalLog("app.log", DebugShots.lyricsBench(art: args.count > 1 ? args[1] : nil,
-                                                                      style: style, accent: self.palette.accent))
+                        let art = args.count > 1 ? args[1] : nil
+                        let accent = self.palette.accent
+                        Task {
+                            let pale = await BlurCache.shared.isPale(art)
+                            self.evalLog("app.log", DebugShots.lyricsBench(art: art, style: style,
+                                                                          accent: accent, pale: pale))
+                        }
                         #endif
                     case "uiBench":
                         #if canImport(AppKit)

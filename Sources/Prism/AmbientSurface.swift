@@ -23,6 +23,12 @@ struct AmbientSurface: View {
     @State private var chromeVisible = true
     @State private var volumeShown = false
     @State private var seen = true
+    /// Whether this song's lyrics wash is pale, so the lyrics face is drawn
+    /// in black rather than white. Measured once per cover, from the same
+    /// blurred image the backdrop shows.
+    @State private var paleWash = false
+    /// Black on a pale lyrics wash, white everywhere else.
+    private var ink: Color { showingLyrics && paleWash ? .black : .white }
     @State private var idleTask: Task<Void, Never>?
     @State private var handover = AmbientTransition.Handover()
     /// This song's style when the setting is Random, picked as the song starts.
@@ -255,19 +261,19 @@ struct AmbientSurface: View {
 
     private var progress: some View {
         VStack(spacing: 7) {
-            Scrubber(value: model.engine.displayTime, total: snap.duration) { t in
+            Scrubber(value: model.engine.displayTime, total: snap.duration, onScrub: { t in
                 model.engine.scrubOverride = t
-            } onCommit: { t in
+            }, onCommit: { t in
                 model.engine.seek(to: t)
                 model.engine.scrubOverride = nil
-            }
+            }, ink: ink)
             HStack {
                 Text(timeString(model.engine.displayTime))
                 Spacer()
                 Text(timeString(snap.duration))
             }
             .font(.system(size: 11).monospacedDigit())
-            .foregroundStyle(.white.opacity(0.5))
+            .foregroundStyle(ink.opacity(0.5))
         }
     }
 
@@ -278,6 +284,7 @@ struct AmbientSurface: View {
             // Keyed by song, so as one song gives way to the next its lyrics
             // fade out while the new song's fade in, rather than cutting.
             AmbientLyricsView(model: model, style: lyricStyle)
+                .environment(\.lyricsOnPale, paleWash)
                 .id(track?.videoId)
                 .transition(.opacity)
                 .animation(.easeInOut(duration: 0.8), value: track?.videoId)
@@ -295,11 +302,11 @@ struct AmbientSurface: View {
                             VStack(alignment: .leading, spacing: 2) {
                                 Text(track?.title ?? "").font(.system(size: 15, weight: .semibold))
                                 Text(track?.artist ?? "").font(.system(size: 13))
-                                    .foregroundStyle(.white.opacity(0.6))
+                                    .foregroundStyle(ink.opacity(0.6))
                             }
                             .lineLimit(1)
                         }
-                        .foregroundStyle(.white)
+                        .foregroundStyle(ink)
                     }
                     .buttonStyle(PressableButtonStyle())
                     .hoverBloom()
@@ -318,6 +325,11 @@ struct AmbientSurface: View {
             }
         }
         .transition(.opacity)
+        .animation(.easeInOut(duration: 0.8), value: paleWash)
+        .task(id: ArtworkURL.large(track?.artworkURL)) {
+            let pale = await BlurCache.shared.isPale(ArtworkURL.large(track?.artworkURL))
+            if !Task.isCancelled { paleWash = pale }
+        }
     }
 
     /// The blurred covers behind the lyrics, keyed by image: the next song's,
@@ -364,12 +376,12 @@ struct AmbientSurface: View {
                 if !showingLyrics {
                     Text(tl.date, format: .dateTime.weekday(.wide).month().day())
                         .font(.system(size: 14))
-                        .foregroundStyle(.white.opacity(0.5))
+                        .foregroundStyle(ink.opacity(0.5))
                 }
             }
         }
-        .foregroundStyle(.white)
-        .shadow(color: .black.opacity(0.5), radius: 10)
+        .foregroundStyle(ink)
+        .shadow(color: (ink == .white ? Color.black : .white).opacity(0.5), radius: 10)
         .padding(.top, showingLyrics ? 42 : 64)
         .allowsHitTesting(false)
     }
@@ -378,7 +390,7 @@ struct AmbientSurface: View {
         Text(showingLyrics ? "Any key to go back · click the lyrics for the cover"
                            : "Any key to go back · click the cover for lyrics · media keys stay live")
             .font(.system(size: 12))
-            .foregroundStyle(.white.opacity(chromeVisible ? 0.38 : 0))
+            .foregroundStyle(ink.opacity(chromeVisible ? 0.38 : 0))
             .padding(.bottom, 44)
             .allowsHitTesting(false)
     }

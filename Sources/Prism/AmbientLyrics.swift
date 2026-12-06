@@ -4,6 +4,27 @@ import SwiftUI
 import AutoMixCore
 #endif
 
+/// Whether the lyrics sit on a pale wash. Everything here is drawn in
+/// white over a dark one and in black over a pale one — a white cover blurs
+/// to near-white, where white letters could not be seen at all.
+private struct LyricsOnPaleKey: EnvironmentKey { static let defaultValue = false }
+
+extension EnvironmentValues {
+    var lyricsOnPale: Bool {
+        get { self[LyricsOnPaleKey.self] }
+        set { self[LyricsOnPaleKey.self] = newValue }
+    }
+}
+
+/// The ink for lyrics: white, or black on a pale wash.
+private func lyricInk(_ pale: Bool) -> Color { pale ? .black : .white }
+
+/// The song's colour as a lyric highlight. On a pale wash a pale cover's
+/// colour would vanish like white did, so it is taken well towards black.
+func lyricAccent(_ accent: Color, pale: Bool) -> Color {
+    pale ? accent.mix(with: .black, by: 0.55) : accent
+}
+
 /// Locked-mode lyrics.
 ///
 /// Every style below is a **pure function of the playback clock**: the prism's
@@ -17,11 +38,12 @@ struct AmbientLyricsView: View {
     /// Unique per instance: one song's view can appear before the last one's
     /// disappears, and a shared name would let the leaver cancel the arrival.
     @State private var clockHolder = "locked lyrics \(UUID().uuidString)"
+    @Environment(\.lyricsOnPale) private var pale
 
     var body: some View {
         Group {
             if model.lyricsLoading && model.lyrics == nil {
-                ProgressView().controlSize(.large).tint(.white)
+                ProgressView().controlSize(.large).tint(lyricInk(pale))
             } else if let lyrics = model.lyrics, !lyrics.isEmpty {
                 if lyrics.synced {
                     timed(lyrics.timed, source: lyrics.source)
@@ -33,7 +55,7 @@ struct AmbientLyricsView: View {
                     Image(systemName: "quote.bubble").font(.system(size: 34, weight: .light))
                     Text("No lyrics for this track").font(.system(size: 18))
                 }
-                .foregroundStyle(.white.opacity(0.5))
+                .foregroundStyle(lyricInk(pale).opacity(0.5))
             }
         }
         // The page reads the video's exact position only while lyrics show.
@@ -51,7 +73,7 @@ struct AmbientLyricsView: View {
             let time = model.lyricsTime(at: playing ? tl.date : Date())
             let frame = LyricFrame(lines: lines,
                                    moment: LyricTiming.moment(in: lines, at: time),
-                                   time: time, accent: model.palette.accent,
+                                   time: time, accent: lyricAccent(model.palette.accent, pale: pale),
                                    seek: { model.engine.seek(to: $0) })
             ZStack {
                 switch style {
@@ -67,7 +89,7 @@ struct AmbientLyricsView: View {
         }
         .overlay(alignment: .bottomTrailing) {
             Text("\(source) · word timing estimated")
-                .font(.system(size: 10)).foregroundStyle(.white.opacity(0.28))
+                .font(.system(size: 10)).foregroundStyle(lyricInk(pale).opacity(0.36))
                 .padding(18)
         }
     }
@@ -108,7 +130,7 @@ struct LyricFrame {
 // MARK: - Shared pieces
 
 /// A word that fills left to right in the accent colour as it is sung, then
-/// settles to white. The fill is a gradient mask in the word's own bounds, so
+/// settles to the ink colour. The fill is a gradient mask in the word's own bounds, so
 /// no geometry has to be measured per word.
 struct KaraokeWord: View {
     let text: String
@@ -116,15 +138,17 @@ struct KaraokeWord: View {
     let accent: Color
     var size: CGFloat = 52
 
+    @Environment(\.lyricsOnPale) private var pale
+
     private var singing: Bool { progress > 0 && progress < 1 }
 
     var body: some View {
         let font = Font.system(size: size, weight: .bold, design: .rounded)
         Text(text).font(font)
-            .foregroundStyle(.white.opacity(0.26))
+            .foregroundStyle(lyricInk(pale).opacity(0.26))
             .overlay {
                 Text(text).font(font)
-                    .foregroundStyle(progress >= 1 ? AnyShapeStyle(.white) : AnyShapeStyle(accent))
+                    .foregroundStyle(progress >= 1 ? AnyShapeStyle(lyricInk(pale)) : AnyShapeStyle(accent))
                     .mask {
                         LinearGradient(stops: [
                             .init(color: .black, location: progress),
@@ -200,6 +224,7 @@ struct KaraokeLine: View {
 struct GapDots: View {
     let gap: LyricMoment.Gap
     let accent: Color
+    @Environment(\.lyricsOnPale) private var pale
 
     var body: some View {
         TimelineView(.animation(minimumInterval: 1.0 / 30.0)) { tl in
@@ -208,7 +233,7 @@ struct GapDots: View {
                 ForEach(0..<3, id: \.self) { k in
                     let fill = min(max(gap.progress * 3 - Double(k), 0), 1)
                     Circle()
-                        .fill(.white.opacity(0.18))
+                        .fill(lyricInk(pale).opacity(0.18))
                         .overlay { Circle().fill(accent).opacity(fill) }
                         .frame(width: 18, height: 18)
                         .scaleEffect(breathe * (0.85 + 0.3 * fill))
@@ -227,6 +252,7 @@ struct GapDots: View {
 /// whole prism rolls up as each new line begins.
 struct PrismLyrics: View {
     let frame: LyricFrame
+    @Environment(\.lyricsOnPale) private var pale
 
     /// Angle between faces. Less than 90° so the next face is readable at a
     /// tilt instead of edge-on.
@@ -258,7 +284,7 @@ struct PrismLyrics: View {
                 } else {
                     Text(text)
                         .font(.system(size: 52, weight: .bold, design: .rounded))
-                        .foregroundStyle(.white.opacity(k < (frame.index ?? -1) ? 0.3 : 0.55))
+                        .foregroundStyle(lyricInk(pale).opacity(k < (frame.index ?? -1) ? 0.3 : 0.55))
                         .multilineTextAlignment(.center)
                         .onTapGesture { frame.seek(frame.lines[k].start) }
                 }
@@ -277,6 +303,7 @@ struct PrismLyrics: View {
 /// Each new line clatters in character by character, like a departure board.
 struct SplitFlapLyrics: View {
     let frame: LyricFrame
+    @Environment(\.lyricsOnPale) private var pale
 
     var body: some View {
         VStack(spacing: 34) {
@@ -286,7 +313,7 @@ struct SplitFlapLyrics: View {
             if let next = frame.text((frame.index ?? -1) + 1) {
                 Text(next.uppercased())
                     .font(.system(size: 20, weight: .semibold, design: .monospaced))
-                    .foregroundStyle(.white.opacity(0.45))
+                    .foregroundStyle(lyricInk(pale).opacity(0.45))
                     .onTapGesture { frame.seek(frame.lines[(frame.index ?? -1) + 1].start) }
             }
         }
@@ -309,19 +336,19 @@ struct SplitFlapLyrics: View {
                 let sung = j < owner.count && owner[j] < words.count ? words[owner[j]].1 : 0
                 Text(String(ch))
                     .font(.system(size: 40, weight: .bold, design: .monospaced))
-                    .foregroundStyle(sung > 0 ? AnyShapeStyle(sung >= 1 ? .white : frame.accent)
-                                              : AnyShapeStyle(.white.opacity(0.55)))
+                    .foregroundStyle(sung > 0 ? AnyShapeStyle(sung >= 1 ? lyricInk(pale) : frame.accent)
+                                              : AnyShapeStyle(lyricInk(pale).opacity(0.55)))
                     .frame(width: 34, height: 52)
-                    // Dark tiles, as a real flip board has: the letters are
-                    // white, and on a faint white tile over a pale cover
-                    // they were white on white.
+                    // Tiles in the opposite of the ink: dark tiles under
+                    // white letters, light tiles under black ones on a pale
+                    // cover — a letter is never on a tile its own colour.
                     .background(RoundedRectangle(cornerRadius: 5)
-                        .fill(.black.opacity(ch == " " ? 0 : 0.42)))
+                        .fill(lyricInk(!pale).opacity(ch == " " ? 0 : (pale ? 0.5 : 0.42))))
                     // A faint edge, so the tiles still read as tiles on a
-                    // cover dark enough to swallow them.
+                    // wash close to their own shade.
                     .overlay(RoundedRectangle(cornerRadius: 5)
-                        .strokeBorder(.white.opacity(ch == " " ? 0 : 0.10), lineWidth: 1))
-                    .overlay(Rectangle().fill(.black.opacity(0.5)).frame(height: 1))
+                        .strokeBorder(lyricInk(pale).opacity(ch == " " ? 0 : 0.10), lineWidth: 1))
+                    .overlay(Rectangle().fill(.black.opacity(pale ? 0.25 : 0.5)).frame(height: 1))
                     .rotation3DEffect(.degrees((1 - flip) * 90), axis: (x: 1, y: 0, z: 0),
                                       anchor: .top, perspective: 0.5)
                     .opacity(flip)
@@ -336,6 +363,7 @@ struct SplitFlapLyrics: View {
 /// finished lines rush past the viewer and vanish.
 struct TunnelLyrics: View {
     let frame: LyricFrame
+    @Environment(\.lyricsOnPale) private var pale
 
     var body: some View {
         let f = frame.position(over: 0.6)
@@ -361,7 +389,7 @@ struct TunnelLyrics: View {
             } else {
                 Text(text)
                     .font(.system(size: 52, weight: .bold, design: .rounded))
-                    .foregroundStyle(.white.opacity(0.7))
+                    .foregroundStyle(lyricInk(pale).opacity(0.7))
                     .multilineTextAlignment(.center)
             }
         }
@@ -381,13 +409,14 @@ struct TunnelLyrics: View {
 /// The next line hangs faintly above, waiting to fall.
 struct RainLyrics: View {
     let frame: LyricFrame
+    @Environment(\.lyricsOnPale) private var pale
 
     var body: some View {
         VStack(spacing: 40) {
             if let next = frame.text((frame.index ?? -1) + 1) {
                 Text(next)
                     .font(.system(size: 22, weight: .semibold, design: .rounded))
-                    .foregroundStyle(.white.opacity(0.22))
+                    .foregroundStyle(lyricInk(pale).opacity(0.3))
                     .onTapGesture { frame.seek(frame.lines[(frame.index ?? -1) + 1].start) }
             }
             if let i = frame.index {
@@ -420,6 +449,7 @@ struct RainLyrics: View {
 /// soaking in, behind a soft moving wave front.
 struct LiquidLyrics: View {
     let frame: LyricFrame
+    @Environment(\.lyricsOnPale) private var pale
 
     var body: some View {
         VStack(spacing: 36) {
@@ -427,11 +457,11 @@ struct LiquidLyrics: View {
                 let progress = sungFraction(i)
                 let font = Font.system(size: 58, weight: .heavy, design: .rounded)
                 Text(text).font(font)
-                    .foregroundStyle(.white.opacity(0.14))
+                    .foregroundStyle(lyricInk(pale).opacity(0.14))
                     .multilineTextAlignment(.center)
                     .overlay {
                         Text(text).font(font)
-                            .foregroundStyle(LinearGradient(colors: [frame.accent, .white],
+                            .foregroundStyle(LinearGradient(colors: [frame.accent, lyricInk(pale)],
                                                             startPoint: .bottom, endPoint: .top))
                             .multilineTextAlignment(.center)
                             .mask { wave(progress: progress, phase: frame.time) }
@@ -442,7 +472,7 @@ struct LiquidLyrics: View {
             if let next = frame.text((frame.index ?? -1) + 1) {
                 Text(next)
                     .font(.system(size: 22, weight: .semibold, design: .rounded))
-                    .foregroundStyle(.white.opacity(0.3))
+                    .foregroundStyle(lyricInk(pale).opacity(0.3))
                     .onTapGesture { frame.seek(frame.lines[(frame.index ?? -1) + 1].start) }
             }
         }
@@ -484,6 +514,7 @@ struct LiquidLyrics: View {
 struct UntimedLyrics: View {
     @Bindable var model: AppModel
     let lyrics: Lyrics
+    @Environment(\.lyricsOnPale) private var pale
 
     var body: some View {
         TimelineView(.periodic(from: .now, by: 0.5)) { tl in
@@ -496,7 +527,7 @@ struct UntimedLyrics: View {
                     Text(lines[k].text)
                         .font(.system(size: k == at ? 40 : 26,
                                       weight: k == at ? .bold : .medium, design: .rounded))
-                        .foregroundStyle(.white.opacity(k == at ? 0.95 : 0.35))
+                        .foregroundStyle(lyricInk(pale).opacity(k == at ? 0.95 : 0.35))
                         .multilineTextAlignment(.center)
                 }
             }
@@ -505,7 +536,7 @@ struct UntimedLyrics: View {
         }
         .overlay(alignment: .bottomTrailing) {
             Text("\(lyrics.source) · not timed")
-                .font(.system(size: 10)).foregroundStyle(.white.opacity(0.28))
+                .font(.system(size: 10)).foregroundStyle(lyricInk(pale).opacity(0.36))
                 .padding(18)
         }
     }
